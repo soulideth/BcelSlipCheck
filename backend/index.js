@@ -30,31 +30,22 @@ function parseEmvQrLine(qrcode) {
 
 function parseEmvQr(qrcode) {
   try {
-    if (qrcode.indexOf('mch') === 0 && qrcode.length === 16) {
-      return {
-        0: '01',
-        1: '11',
-        33: {
-          0: 'BCEL',
-          1: 'ONEPAY',
-          2: qrcode,
-        },
-      };
-    }
-
-    if (
-      !(qrcode.startsWith('000201010211') || qrcode.startsWith('000201010212'))
-    )
-      throw new Error('QR is not a supported EMV format');
-
     var res = parseEmvQrLine(qrcode);
-    if (res[33]) res[33] = parseEmvQrLine(res[33]);
-    if (res[38]) res[38] = parseEmvQrLine(res[38]);
+    console.log('--- Raw EMV Result ---', res);
+
+    if (res[33]) {
+      res[33] = parseEmvQrLine(res[33]);
+      console.log('Tag 33 Decoded:', res[33]);
+    }
+    if (res[38]) {
+      res[38] = parseEmvQrLine(res[38]);
+      console.log('Tag 38 Decoded:', res[38]);
+    }
     if (res[62]) res[62] = parseEmvQrLine(res[62]);
     if (res[64]) res[64] = parseEmvQrLine(res[64]);
     return res;
   } catch (e) {
-    console.error(e);
+    console.error('Parse Error:', e);
   }
   return {};
 }
@@ -66,14 +57,23 @@ app.get('/api/oneproof/:id', async (req, res) => {
     if (typeof qrId === 'string' && !!qrId) {
       const result = parseEmvQr(qrId);
 
-      if (!result['33'] || !result['33']['4'] || !result['33']['3']) {
-        return res.status(400).json({ msg: 'Invalid QR format' });
+      // Try to find fccref and ticket in either Tag 33 or Tag 38
+      const fccref = (result[33]?.['4'] || result[38]?.['4'] || '').replace(/\s+/g, '');
+      const ticket = (result[33]?.['3'] || result[38]?.['3'] || '').replace(/\s+/g, '');
+
+      if (!fccref || !ticket) {
+        console.error('Missing required fields. FCCRef:', fccref, 'Ticket:', ticket);
+        return res.status(400).json({ msg: 'Invalid QR format: Missing FCCRef or Ticket' });
       }
 
-      const response = await axios.get(
-        `https://bcel.la:8083/onesure.php?fccref=${result['33']['4']}&ticket=${result['33']['3']}`
-      );
+      console.log(`Verifying: FCCRef=${fccref}, Ticket=${ticket}`);
 
+      const response = await axios.get(
+        `https://bcel.la:8083/onesure.php?fccref=${fccref}&ticket=${ticket}`,
+        {
+          headers: { 'User-Agent': 'Dart/2.10 (dart:io)' },
+        }
+      );
       return res.json(response.data);
     } else {
       return res.status(400).json({ msg: 'QR is not a valid string' });
