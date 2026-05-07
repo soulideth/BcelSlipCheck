@@ -2,13 +2,13 @@ const express = require('express');
 const cors = require('cors');
 const axios = require('axios');
 require('dotenv').config();
+const path = require('path');
 
 const app = express();
-const port = process.env.PORT || 5000;
+const port = process.env.PORT || 5551;
 
 app.use(cors());
 app.use(express.json());
-
 // Helper functions for EMV QR parsing
 function parseEmvQrLine(qrcode) {
   var res = {};
@@ -65,18 +65,15 @@ app.get('/api/oneproof/:id', async (req, res) => {
     const qrId = req.params.id;
     if (typeof qrId === 'string' && !!qrId) {
       const result = parseEmvQr(qrId);
-      
+
       if (!result['33'] || !result['33']['4'] || !result['33']['3']) {
-          return res.status(400).json({ msg: 'Invalid QR format' });
+        return res.status(400).json({ msg: 'Invalid QR format' });
       }
 
       const response = await axios.get(
-        `https://bcel.la:8083/onesure.php?fccref=${result['33']['4']}&ticket=${result['33']['3']}`,
-        {
-          headers: { 'User-Agent': 'Dart/2.10 (dart:io)' },
-        }
+        `https://bcel.la:8083/onesure.php?fccref=${result['33']['4']}&ticket=${result['33']['3']}`
       );
-      
+
       return res.json(response.data);
     } else {
       return res.status(400).json({ msg: 'QR is not a valid string' });
@@ -87,8 +84,13 @@ app.get('/api/oneproof/:id', async (req, res) => {
   }
 });
 
-app.get('/', (req, res) => {
-  res.send('BCEL Slip API is running');
+// Serve static files from the React app
+app.use(express.static('public'));
+app.use(express.static(path.join(__dirname, './dist')));
+
+// Final catch-all for SPA
+app.use((req, res) => {
+  res.sendFile(path.join(__dirname, 'dist', 'index.html'));
 });
 
 app.listen(port, () => {
